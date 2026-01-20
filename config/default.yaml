@@ -1,0 +1,62 @@
+# neolobe default configuration
+# This file is copied to ~/.neolobe/config.yaml on first run
+
+allowlist:
+  # Domains that are always allowed
+  domains:
+    - github.com
+    - gitlab.com
+    - stackoverflow.com
+    - stackexchange.com
+    - arxiv.org
+    - scholar.google.com
+    - docs.python.org
+    - developer.mozilla.org
+    - wikipedia.org
+    - notion.so
+    - linear.app
+    - figma.com
+    - localhost
+    - 127.0.0.1
+
+  # Specific paths that are allowed (checked before domain rules)
+  paths:
+    - facebook.com/marketplace
+
+  # YouTube channels that are always allowed
+  youtube_channels: []
+    # - "@AndrejKarpathy"
+    # - "@lexfridman"
+
+  # Twitter/X users that are always allowed
+  twitter_users: []
+    # - "karpathy"
+    # - "ylecun"
+
+blocklist:
+  # Domains that are always blocked (no appeal possible)
+  domains:
+    - instagram.com
+    - tiktok.com
+    - netflix.com
+    - twitch.tv
+
+  # Specific paths that are blocked (checked before domain rules)
+  paths:
+    - facebook.com/
+    - facebook.com/watch
+    - facebook.com/gaming
+
+# Time-aware filtering settings
+schedule:
+  # Your timezone (for time-aware decisions)
+  timezone: "America/Los_Angeles"
+
+  # Natural language description of your schedule and goals
+  # The LLM will use this to make context-aware decisions
+  context: |
+    Work hours are 9am-6pm Monday through Friday.
+    During work hours, only work-related content is allowed.
+    After 6pm, educational content (podcasts, tutorials, documentaries) is fine.
+    Entertainment content should be blocked after 8pm to protect sleep.
+    Weekends are more relaxed but still no mindless scrolling content.
