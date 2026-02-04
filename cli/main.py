@@ -339,7 +339,7 @@ def overrides_stats():
 @cli.command()
 def start():
     """Start the neolobe proxy."""
-    addon_path = Path(__file__).parent.parent / "src" / "addon.py"
+    addon_path = Path(__file__).parent.parent / "addon.py"
 
     click.echo("Starting neolobe proxy on port 8080...")
     click.echo("Press Ctrl+C to stop")

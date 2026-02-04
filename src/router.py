@@ -185,8 +185,25 @@ class Router:
                 appealable=False,  # Explicit blocks can't be appealed
             )
 
-        # 7. Check cache
-        cache_key = self._get_cache_key(url)
+        # 7. Determine cache key
+        extractor = self._get_extractor(url)
+        if extractor:
+            cache_key = extractor.get_cache_key(url)
+            if not cache_key:
+                # Extractor recognises the domain but can't extract a content
+                # key (e.g. YouTube internal API / asset URLs). These are
+                # infrastructure requests, not user-facing content — allow them
+                # through without LLM classification.
+                return RouteDecision(
+                    action="allow",
+                    reason="Internal service request",
+                    source="allowlist",
+                )
+        else:
+            parsed = urlparse(url)
+            cache_key = f"domain:{self._normalize_domain(parsed.netloc)}"
+
+        # 8. Check cache
         cached = self.storage.get_cached_decision(cache_key)
         if cached:
             return RouteDecision(
@@ -196,7 +213,7 @@ class Router:
                 appealable=cached.decision == "block",
             )
 
-        # 8. Call LLM classifier
+        # 9. Call LLM classifier
         return await self._classify_with_llm(url, cache_key)
 
     async def _classify_with_llm(self, url: str, cache_key: str) -> RouteDecision:

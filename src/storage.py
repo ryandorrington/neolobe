@@ -80,12 +80,16 @@ class Config:
         "timezone": "America/Los_Angeles",
         "context": "",
     })
+    profile: dict = field(default_factory=lambda: {
+        "role": "",
+    })
 
     def to_dict(self) -> dict:
         return {
             "allowlist": self.allowlist,
             "blocklist": self.blocklist,
             "schedule": self.schedule,
+            "profile": self.profile,
         }
 
     @classmethod
@@ -104,6 +108,9 @@ class Config:
             schedule=data.get("schedule", {
                 "timezone": "America/Los_Angeles",
                 "context": "",
+            }),
+            profile=data.get("profile", {
+                "role": "",
             }),
         )
 
@@ -161,6 +168,13 @@ class Storage:
                     "figma.com",
                     "localhost",
                     "127.0.0.1",
+                    "googlevideo.com",
+                    "ytimg.com",
+                    "ggpht.com",
+                    "gstatic.com",
+                    "googleapis.com",
+                    "google.com",
+                    "googleusercontent.com",
                 ],
                 "paths": [
                     "facebook.com/marketplace",
@@ -184,6 +198,9 @@ class Storage:
             schedule={
                 "timezone": "America/Los_Angeles",
                 "context": "",
+            },
+            profile={
+                "role": "",
             },
         )
         self.save_config(config)

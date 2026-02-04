@@ -46,6 +46,7 @@ class ClassificationResult:
 
 CLASSIFICATION_PROMPT = """You are a productivity filter. Evaluate whether this content is productive (educational, professional, skill-building) or unproductive (entertainment, doomscrolling, time-wasting).
 
+{profile_context}
 {time_context}
 
 {content}
@@ -84,6 +85,13 @@ class Classifier:
 
         self.client = anthropic.Anthropic(api_key=self.api_key)
         self.model = "claude-3-5-haiku-latest"
+
+    def _get_profile_context(self, config) -> str:
+        """Get user profile context for the prompt."""
+        role = config.profile.get("role", "")
+        if role:
+            return f"The user is a {role}. Consider their professional tools and resources as productive."
+        return ""
 
     def _get_time_context(self) -> str:
         """Get time-aware context for the prompt."""
@@ -128,9 +136,13 @@ User's schedule context:
 
     def classify(self, content: ContentInfo) -> ClassificationResult:
         """Classify content as productive or unproductive."""
+        storage = get_storage()
+        config = storage.load_config()
+        profile_context = self._get_profile_context(config)
         time_context = self._get_time_context()
 
         prompt = CLASSIFICATION_PROMPT.format(
+            profile_context=profile_context,
             time_context=time_context,
             content=content.format_for_prompt(),
         )

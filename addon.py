@@ -1,19 +1,19 @@
-"""mitmproxy addon for neolobe content filtering."""
+"""Standalone mitmproxy addon for neolobe content filtering."""
 
-import asyncio
 import logging
 from urllib.parse import parse_qs, unquote, urlparse
 
 from mitmproxy import http, ctx
 
-from .block_page import (
+# Import neolobe modules using absolute imports
+from src.block_page import (
     generate_block_page,
     generate_override_form,
     generate_override_granted,
     generate_override_denied,
 )
-from .override import get_override_handler
-from .router import get_router
+from src.override import get_override_handler
+from src.router import get_router
 
 logger = logging.getLogger("neolobe")
 
@@ -33,7 +33,7 @@ class NeolobeAddon:
         """Check if this is a request to the neolobe control interface."""
         return flow.request.pretty_host == self.NEOLOBE_HOST
 
-    def _handle_neolobe_request(self, flow: http.HTTPFlow) -> None:
+    async def _handle_neolobe_request(self, flow: http.HTTPFlow) -> None:
         """Handle requests to neolobe.local control interface."""
         path = flow.request.path
         method = flow.request.method
@@ -41,7 +41,7 @@ class NeolobeAddon:
         if path.startswith("/override") and method == "GET":
             self._handle_override_form(flow)
         elif path == "/override/submit" and method == "POST":
-            self._handle_override_submit(flow)
+            await self._handle_override_submit(flow)
         else:
             # Unknown neolobe endpoint
             flow.response = http.Response.make(
@@ -76,7 +76,7 @@ class NeolobeAddon:
             {"Content-Type": "text/html; charset=utf-8"},
         )
 
-    def _handle_override_submit(self, flow: http.HTTPFlow) -> None:
+    async def _handle_override_submit(self, flow: http.HTTPFlow) -> None:
         """Handle override form submission."""
         # Parse form data
         content = flow.request.get_text()
@@ -94,28 +94,11 @@ class NeolobeAddon:
             )
             return
 
-        # Process override asynchronously
-        async def process():
-            result = await self.override_handler.process_override(
-                url=url,
-                argument=argument,
-                original_block_reason=reason,
-            )
-            return result
-
-        # Run async in event loop
-        try:
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                # We're already in an async context
-                future = asyncio.ensure_future(process())
-                # This is a blocking call but necessary for mitmproxy sync hooks
-                result = asyncio.get_event_loop().run_until_complete(future)
-            else:
-                result = loop.run_until_complete(process())
-        except RuntimeError:
-            # No event loop, create one
-            result = asyncio.run(process())
+        result = await self.override_handler.process_override(
+            url=url,
+            argument=argument,
+            original_block_reason=reason,
+        )
 
         if result.granted:
             # Clear from decision cache
@@ -155,33 +138,80 @@ class NeolobeAddon:
             {"Content-Type": "text/html; charset=utf-8"},
         )
 
-    def request(self, flow: http.HTTPFlow) -> None:
+    # Static asset destinations that should never be classified
+    STATIC_FETCH_DESTS = {"script", "style", "image", "font", "manifest",
+                          "worker", "sharedworker", "serviceworker"}
+
+    def _is_static_asset(self, flow: http.HTTPFlow) -> bool:
+        """Check if this is a static asset request that should skip classification."""
+        dest = flow.request.headers.get("Sec-Fetch-Dest", "")
+        return dest in self.STATIC_FETCH_DESTS
+
+    async def _is_referer_content_blocked(self, flow: http.HTTPFlow) -> bool:
+        """Check if the referring page's content is blocked.
+
+        For SPA sites (YouTube, Twitter, etc.), sub-resource requests carry
+        a Referer header pointing to the current page. We use this to enforce
+        content-level blocking even when the user navigates within the SPA.
+        """
+        referer = flow.request.headers.get("Referer", "")
+        if not referer:
+            return False
+
+        # Only check for domains with content-specific extractors
+        extractor = self.router._get_extractor(referer)
+        if not extractor:
+            return False
+
+        # Only act if we can extract a content-specific key (e.g. video ID)
+        cache_key = extractor.get_cache_key(referer)
+        if not cache_key:
+            return False
+
+        # Check cache first to avoid redundant LLM calls
+        cached = self.router.storage.get_cached_decision(cache_key)
+        if cached:
+            return cached.decision == "block"
+
+        # Not yet classified — classify the referer URL now
+        decision = await self.router.route(referer)
+        return decision.action == "block"
+
+    async def request(self, flow: http.HTTPFlow) -> None:
         """Handle incoming requests."""
         # Handle neolobe control interface
         if self._is_neolobe_request(flow):
-            self._handle_neolobe_request(flow)
+            await self._handle_neolobe_request(flow)
             return
 
         # Skip non-HTTP requests
         if not flow.request.pretty_url.startswith(("http://", "https://")):
             return
 
-        # Route the request
         url = flow.request.pretty_url
 
-        async def route():
-            return await self.router.route(url)
+        # Static assets (JS, CSS, images, fonts) skip classification entirely.
+        # Only block if the domain is explicitly blocklisted.
+        if self._is_static_asset(flow):
+            config = self.router.storage.load_config()
+            blocklist = config.blocklist
+            if self.router._check_domain_list(url, blocklist.get("domains", [])):
+                self._block_request(flow, "Domain in blocklist", appealable=False)
+            elif self.router._check_path_blocklist(url, blocklist.get("paths", [])):
+                self._block_request(flow, "Path in blocklist", appealable=False)
+            return
 
-        # Run async routing
-        try:
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                future = asyncio.ensure_future(route())
-                decision = asyncio.get_event_loop().run_until_complete(future)
-            else:
-                decision = loop.run_until_complete(route())
-        except RuntimeError:
-            decision = asyncio.run(route())
+        # For non-navigate requests (XHR/fetch), check the Referer header.
+        # This catches SPA navigations where the URL changes via History API
+        # but no navigate request is made (e.g. clicking videos within YouTube).
+        mode = flow.request.headers.get("Sec-Fetch-Mode", "")
+        if mode not in ("navigate", ""):
+            if await self._is_referer_content_blocked(flow):
+                self._block_request(flow, "Content on this page is blocked")
+                return
+
+        # Navigate requests and uncaught sub-resources go through the full pipeline
+        decision = await self.router.route(url)
 
         if decision.action == "block":
             logger.info(f"BLOCKED: {url} - {decision.reason}")

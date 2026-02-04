@@ -21,12 +21,12 @@ get_network_service() {
     local interface=$(route -n get default 2>/dev/null | grep 'interface:' | awk '{print $2}')
 
     if [ -z "$interface" ]; then
-        echo "Wi-Fi"  # Default fallback
+        echo "Wi-Fi"
         return
     fi
 
     # Map interface to network service name
-    networksetup -listallhardwareports | grep -A1 "Device: $interface" | head -1 | sed 's/Hardware Port: //'
+    networksetup -listallhardwareports | grep -B1 "Device: $interface" | head -1 | sed 's/Hardware Port: //'
 }
 
 enable_proxy() {

@@ -37,20 +37,21 @@ Browser → neolobe proxy → Router → Allow/Block decision → Internet
 ### Prerequisites
 
 - Python 3.10+
-- mitmproxy
+- pipx
 - Claude API key
 
 ### Setup
 
 ```bash
-# 1. Install mitmproxy
-brew install mitmproxy  # macOS
-# or: pip install mitmproxy
+# 1. Install pipx if you don't have it
+brew install pipx  # macOS
+pipx ensurepath
+source ~/.zshrc    # Or restart your terminal
 
 # 2. Clone and install neolobe
-git clone <repo>
+git clone https://github.com/ryandorrington/neolobe.git
 cd neolobe
-pip install -e .
+pipx install .
 
 # 3. Set your API key
 export ANTHROPIC_API_KEY="sk-ant-..."
@@ -74,6 +75,9 @@ neolobe start
 ```
 
 **Option B: Launch browser with proxy flag**
+
+**Important**: The browser must be fully quit first (Cmd+Q). If the browser is already running, the `--proxy-server` flag is ignored and traffic won't go through the proxy.
+
 ```bash
 # Brave
 /Applications/Brave\ Browser.app/Contents/MacOS/Brave\ Browser \
@@ -162,6 +166,13 @@ allowlist:
     - github.com
     - stackoverflow.com
     - arxiv.org
+    # Infrastructure/CDN domains (included by default)
+    - googlevideo.com    # YouTube video streams
+    - ytimg.com          # YouTube thumbnails
+    - gstatic.com        # Google static assets
+    - googleapis.com     # Google APIs
+    - google.com         # Google services
+    - googleusercontent.com
   paths:
     - facebook.com/marketplace
   youtube_channels:
@@ -179,15 +190,20 @@ blocklist:
     - facebook.com/watch
 
 schedule:
-  timezone: "America/Los_Angeles"
+  timezone: "Australia/Brisbane"
   context: |
     Work hours are 9am-6pm Monday through Friday.
     During work hours, only work-related content is allowed.
     After 6pm, educational content is fine.
     Entertainment should be blocked after 8pm.
+
+profile:
+  role: "software/ML engineer"
 ```
 
-The `schedule.context` is natural language that Claude uses to make time-aware decisions. For example:
+**`profile.role`** tells the LLM what you do, so it can make better decisions about professional tools. For example, a software engineer accessing `platform.claude.com` is productive; the same URL might not be for other roles.
+
+**`schedule.context`** is natural language that Claude uses to make time-aware decisions. For example:
 - Peter Attia's health podcast at 6pm (educational, after work) → allowed
 - Comedy podcast at 9pm (entertainment, should be blocked per schedule) → blocked
 
@@ -244,6 +260,11 @@ Native desktop apps (Spotify, Discord, etc.) use certificate pinning and won't w
 - Check that mitmproxy is running: `neolobe status`
 - Verify proxy settings: `./scripts/set-proxy.sh status`
 - Make sure browser is configured to use `127.0.0.1:8080`
+- If using `--proxy-server`, make sure the browser was fully quit (Cmd+Q) before relaunching
+
+**Can't download browser extensions**
+- mitmproxy's SSL interception breaks Chrome/Brave extension downloads (certificate pinning)
+- Stop neolobe (`Ctrl+C`), download the extension, then restart `neolobe start`
 
 **LLM classification errors**
 - Verify your API key: `echo $ANTHROPIC_API_KEY`
