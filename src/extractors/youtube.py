@@ -108,11 +108,20 @@ class YouTubeExtractor:
                 response.raise_for_status()
                 data = response.json()
 
+                # Extract channel handle from author_url
+                author_channel = None
+                author_url = data.get("author_url", "")
+                if author_url:
+                    channel = cls.extract_channel(author_url)
+                    if channel:
+                        author_channel = channel
+
                 return ContentInfo(
                     url=url,
                     content_type="YouTube Video",
                     title=data.get("title"),
                     author=data.get("author_name"),
+                    author_channel=author_channel,
                 )
 
         except Exception:

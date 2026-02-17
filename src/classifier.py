@@ -20,6 +20,7 @@ class ContentInfo:
     title: str | None = None
     author: str | None = None
     description: str | None = None
+    author_channel: str | None = None
 
     def format_for_prompt(self) -> str:
         """Format content info for the LLM prompt."""

@@ -214,9 +214,13 @@ class Router:
             )
 
         # 9. Call LLM classifier
-        return await self._classify_with_llm(url, cache_key)
+        return await self._classify_with_llm(
+            url, cache_key, allowlist.get("youtube_channels", [])
+        )
 
-    async def _classify_with_llm(self, url: str, cache_key: str) -> RouteDecision:
+    async def _classify_with_llm(
+        self, url: str, cache_key: str, youtube_channels: list[str] | None = None
+    ) -> RouteDecision:
         """Classify URL using LLM and cache the result."""
         # Extract metadata
         extractor = self._get_extractor(url)
@@ -230,6 +234,23 @@ class Router:
                 content_type="Web Page",
                 title=parsed.netloc,
             )
+
+        # Check if video is from an allowlisted YouTube channel
+        if youtube_channels and content.author_channel:
+            channel_lower = content.author_channel.lower().lstrip("@")
+            for allowed in youtube_channels:
+                if channel_lower == allowed.lower().lstrip("@"):
+                    self.storage.cache_decision(
+                        key=cache_key,
+                        decision="allow",
+                        reason="Video from allowlisted YouTube channel",
+                        source="allowlist",
+                    )
+                    return RouteDecision(
+                        action="allow",
+                        reason="Video from allowlisted YouTube channel",
+                        source="allowlist",
+                    )
 
         # Classify
         try:
